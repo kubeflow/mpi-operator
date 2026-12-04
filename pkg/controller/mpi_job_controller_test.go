@@ -2877,4 +2877,3 @@ func TestGetOrCreateWorkerScalesDown(t *testing.T) {
 		t.Errorf("unexpected deleted worker Pods (-want,+got):\n%s", diff)
 	}
 }
-
