@@ -394,6 +394,7 @@ func NewMPIJobControllerWithClock(
 		UpdateFunc: func(old, new interface{}) {
 			controller.enqueueMPIJob(new)
 		},
+		DeleteFunc: controller.deleteMPIJob,
 	}); err != nil {
 		return nil, err
 	}
@@ -583,6 +584,7 @@ func (c *MPIJobController) syncHandler(key string) error {
 		// The MPIJob may no longer exist, in which case we stop processing.
 		if apierrors.IsNotFound(err) {
 			klog.V(4).Infof("MPIJob has been deleted: %v", key)
+			mpiJobInfoGauge.DeleteLabelValues(name+launcherSuffix, namespace)
 			return nil
 		}
 		return fmt.Errorf("obtaining job: %w", err)
@@ -1244,6 +1246,23 @@ func (c *MPIJobController) addMPIJob(obj interface{}) {
 // enqueueMPIJob takes a MPIJob resource and converts it into a namespace/name
 // string which is then put onto the work queue. This method should *not* be
 // passed resources of any type other than MPIJob.
+// deleteMPIJob removes the per-job metric series of a deleted MPIJob, so that
+// mpi_operator_job_info does not keep reporting jobs that no longer exist.
+func (c *MPIJobController) deleteMPIJob(obj interface{}) {
+	mpiJob, ok := obj.(*kubeflow.MPIJob)
+	if !ok {
+		tombstone, ok := obj.(cache.DeletedFinalStateUnknown)
+		if !ok {
+			return
+		}
+		mpiJob, ok = tombstone.Obj.(*kubeflow.MPIJob)
+		if !ok {
+			return
+		}
+	}
+	mpiJobInfoGauge.DeleteLabelValues(mpiJob.Name+launcherSuffix, mpiJob.Namespace)
+}
+
 func (c *MPIJobController) enqueueMPIJob(obj interface{}) {
 	var key string
 	var err error
