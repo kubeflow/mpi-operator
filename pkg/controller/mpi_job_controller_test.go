@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	schedulingv1 "k8s.io/api/scheduling/v1"
@@ -2734,5 +2735,30 @@ func (f *fixture) newFakeMPIJobController() *MPIJobController {
 	return &MPIJobController{
 		recorder:  &record.FakeRecorder{},
 		podLister: k8sI.Core().V1().Pods().Lister(),
+	}
+}
+
+func TestDeleteMPIJobRemovesInfoMetric(t *testing.T) {
+	startTime := metav1.Now()
+	completionTime := metav1.Now()
+	mpiJob := newMPIJob("test-metric", ptr.To[int32](1), &startTime, &completionTime)
+	controller := &MPIJobController{}
+	mpiJobInfoGauge.Reset()
+
+	mpiJobInfoGauge.WithLabelValues(mpiJob.Name+launcherSuffix, mpiJob.Namespace).Set(1)
+	if got := testutil.CollectAndCount(mpiJobInfoGauge); got != 1 {
+		t.Fatalf("expected 1 mpi_operator_job_info series before delete, got %d", got)
+	}
+
+	controller.deleteMPIJob(mpiJob)
+	if got := testutil.CollectAndCount(mpiJobInfoGauge); got != 0 {
+		t.Errorf("expected mpi_operator_job_info series to be removed, got %d", got)
+	}
+
+	// A tombstone from a missed delete event is handled as well.
+	mpiJobInfoGauge.WithLabelValues(mpiJob.Name+launcherSuffix, mpiJob.Namespace).Set(1)
+	controller.deleteMPIJob(cache.DeletedFinalStateUnknown{Key: getKey(mpiJob, t), Obj: mpiJob})
+	if got := testutil.CollectAndCount(mpiJobInfoGauge); got != 0 {
+		t.Errorf("expected series removed for tombstone, got %d", got)
 	}
 }
