@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -1577,6 +1578,44 @@ func TestWorkerReady(t *testing.T) {
 	f.expectUpdateMPIJobStatusAction(mpiJobCopy)
 
 	f.run(t.Context(), getKey(mpiJob, t))
+}
+
+func TestScaleDownWorkers(t *testing.T) {
+	for name, launcherAsWorker := range map[string]bool{
+		"launcher only":      false,
+		"launcher as worker": true,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "")
+			startTime := metav1.Now()
+			mpiJob := newMPIJob("test", ptr.To[int32](2), &startTime, nil)
+			mpiJob.Spec.RunLauncherAsWorker = ptr.To(launcherAsWorker)
+			scheme.Scheme.Default(mpiJob)
+
+			// The job had 4 workers before it was scaled down to 2.
+			fmjc := f.newFakeMPIJobController()
+			for i := range 4 {
+				f.setUpPod(fmjc.newWorker(mpiJob, i))
+			}
+
+			c, _, _ := f.newController(t.Context(), clock.RealClock{})
+			if _, err := c.getOrCreateWorker(mpiJob); err != nil {
+				t.Fatalf("Unexpected error: %v", err)
+			}
+
+			var deleted []string
+			for _, action := range f.kubeClient.Actions() {
+				if a, ok := action.(core.DeleteAction); ok {
+					deleted = append(deleted, a.GetName())
+				}
+			}
+			sort.Strings(deleted)
+			want := []string{"test-worker-2", "test-worker-3"}
+			if diff := cmp.Diff(want, deleted); diff != "" {
+				t.Errorf("Unexpected deleted pods (-want +got):\n%s", diff)
+			}
+		})
+	}
 }
 
 func TestNewLauncherAndWorker(t *testing.T) {
