@@ -28,6 +28,7 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -997,11 +998,8 @@ func (c *MPIJobController) getOrCreateWorker(mpiJob *kubeflow.MPIJob) ([]*corev1
 	}
 	if len(podFullList) > int(*worker.Replicas) {
 		for _, pod := range podFullList {
-			indexStr, ok := pod.Labels[kubeflow.ReplicaIndexLabel]
-			if !ok {
-				return nil, err
-			}
-			index, err := strconv.Atoi(indexStr)
+			// Use the name, as the replica index label is shifted by one with runLauncherAsWorker.
+			index, err := strconv.Atoi(strings.TrimPrefix(pod.Name, mpiJob.Name+workerSuffix+"-"))
 			if err == nil {
 				if index >= int(*worker.Replicas) {
 					err = c.kubeClient.CoreV1().Pods(pod.Namespace).Delete(context.TODO(), pod.Name, metav1.DeleteOptions{})
