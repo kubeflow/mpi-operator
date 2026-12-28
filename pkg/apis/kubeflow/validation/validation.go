@@ -16,6 +16,7 @@ package validation
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
@@ -44,6 +45,10 @@ var (
 	validManagedBy = sets.NewString(
 		string(kubeflow.MultiKueueController),
 		string(kubeflow.KubeflowJobController))
+
+	validReplicaTypes = sets.NewString(
+		string(kubeflow.MPIReplicaTypeLauncher),
+		string(kubeflow.MPIReplicaTypeWorker))
 )
 
 func ValidateMPIJob(job *kubeflow.MPIJob) field.ErrorList {
@@ -114,6 +119,16 @@ func validateMPIReplicaSpecs(replicaSpecs map[kubeflow.MPIReplicaType]*kubeflow.
 	if replicaSpecs == nil {
 		errs = append(errs, field.Required(path, "must have replica specs"))
 		return errs
+	}
+	var unknownTypes []string
+	for rType := range replicaSpecs {
+		if !validReplicaTypes.Has(string(rType)) {
+			unknownTypes = append(unknownTypes, string(rType))
+		}
+	}
+	sort.Strings(unknownTypes)
+	for _, rType := range unknownTypes {
+		errs = append(errs, field.NotSupported(path.Key(rType), rType, validReplicaTypes.List()))
 	}
 	errs = append(errs, validateLauncherReplicaSpec(replicaSpecs[kubeflow.MPIReplicaTypeLauncher], path.Key(string(kubeflow.MPIReplicaTypeLauncher)))...)
 	errs = append(errs, validateWorkerReplicaSpec(replicaSpecs[kubeflow.MPIReplicaTypeWorker], path.Key(string(kubeflow.MPIReplicaTypeWorker)))...)
