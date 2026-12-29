@@ -46,9 +46,12 @@ var (
 		string(kubeflow.KubeflowJobController))
 )
 
-func ValidateMPIJob(job *kubeflow.MPIJob) field.ErrorList {
+// ValidateMPIJob validates an MPIJob. gangScheduling indicates whether the
+// operator creates PodGroups for gang scheduling (e.g. Volcano or
+// scheduler-plugins); some invalid combinations only deadlock in that mode.
+func ValidateMPIJob(job *kubeflow.MPIJob, gangScheduling bool) field.ErrorList {
 	errs := validateMPIJobName(job)
-	errs = append(errs, validateMPIJobSpec(&job.Spec, field.NewPath("spec"))...)
+	errs = append(errs, validateMPIJobSpec(&job.Spec, field.NewPath("spec"), gangScheduling)...)
 	return errs
 }
 
@@ -67,8 +70,9 @@ func validateMPIJobName(job *kubeflow.MPIJob) field.ErrorList {
 	return allErrs
 }
 
-func validateMPIJobSpec(spec *kubeflow.MPIJobSpec, path *field.Path) field.ErrorList {
+func validateMPIJobSpec(spec *kubeflow.MPIJobSpec, path *field.Path, gangScheduling bool) field.ErrorList {
 	errs := validateMPIReplicaSpecs(spec.MPIReplicaSpecs, path.Child("mpiReplicaSpecs"))
+	errs = append(errs, validateLauncherCreationPolicy(spec, path, gangScheduling)...)
 	if spec.SlotsPerWorker == nil {
 		errs = append(errs, field.Required(path.Child("slotsPerWorker"), "must have number of slots per worker"))
 	} else {
@@ -107,6 +111,40 @@ func validateRunPolicy(policy *kubeflow.RunPolicy, path *field.Path) field.Error
 		}
 	}
 	return errs
+}
+
+// validateLauncherCreationPolicy rejects launcherCreationPolicy
+// WaitForWorkersReady when gang scheduling is enabled and the PodGroup's
+// minMember counts pods that cannot exist until the workers are ready.
+//
+// With WaitForWorkersReady the launcher pod is only created after all worker
+// pods are ready, so at most workerReplicas pods can ever join the PodGroup
+// upfront. If minMember exceeds that, the gang scheduler never releases the
+// workers and the job deadlocks. minMember defaults to workerReplicas+1
+// (workers plus launcher) unless schedulingPolicy.minAvailable overrides it.
+func validateLauncherCreationPolicy(spec *kubeflow.MPIJobSpec, path *field.Path, gangScheduling bool) field.ErrorList {
+	if !gangScheduling || spec.LauncherCreationPolicy != kubeflow.LauncherCreationPolicyWaitForWorkersReady {
+		return nil
+	}
+	var workers int32
+	if workerSpec := spec.MPIReplicaSpecs[kubeflow.MPIReplicaTypeWorker]; workerSpec != nil && workerSpec.Replicas != nil {
+		workers = *workerSpec.Replicas
+	}
+	if workers == 0 {
+		return nil
+	}
+	minMember := workers + 1
+	if policy := spec.RunPolicy.SchedulingPolicy; policy != nil && policy.MinAvailable != nil {
+		minMember = *policy.MinAvailable
+	}
+	if minMember <= workers {
+		return nil
+	}
+	return field.ErrorList{field.Invalid(
+		path.Child("launcherCreationPolicy"),
+		spec.LauncherCreationPolicy,
+		fmt.Sprintf("cannot be %s with gang scheduling when minAvailable (%d) exceeds the number of worker replicas (%d): the launcher pod is only created after the workers are ready, so the PodGroup can never reach minMember; set runPolicy.schedulingPolicy.minAvailable to at most the worker replica count", spec.LauncherCreationPolicy, minMember, workers),
+	)}
 }
 
 func validateMPIReplicaSpecs(replicaSpecs map[kubeflow.MPIReplicaType]*kubeflow.ReplicaSpec, path *field.Path) field.ErrorList {

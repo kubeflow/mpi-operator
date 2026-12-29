@@ -605,7 +605,7 @@ func (c *MPIJobController) syncHandler(key string) error {
 		return nil
 	}
 
-	if errs := validation.ValidateMPIJob(mpiJob); len(errs) != 0 {
+	if errs := validation.ValidateMPIJob(mpiJob, c.PodGroupCtrl != nil); len(errs) != 0 {
 		msg := truncateMessage(fmt.Sprintf("Found validation errors: %v", errs.ToAggregate()))
 		c.recorder.Event(mpiJob, corev1.EventTypeWarning, ValidationError, msg)
 		// Do not requeue
