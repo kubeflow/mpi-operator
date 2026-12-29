@@ -76,31 +76,48 @@ rules:
   - kubeflow.org
   resources:
   - mpijobs
-  - mpijobs/finalizers
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - kubeflow.org
+  resources:
   - mpijobs/status
   verbs:
-  - "*"
+  - update
 - apiGroups:
-    - coordination.k8s.io
+  - coordination.k8s.io
   resources:
-    - leases
+  - leases
   verbs:
-    - "*"
+  - create
+  - get
+  - update
 - apiGroups:
   - scheduling.incubator.k8s.io
   - scheduling.sigs.dev
   - scheduling.volcano.sh
   resources:
-  - queues
   - podgroups
   verbs:
-  - "*"
+  - create
+  - delete
+  - get
+  - list
+  - update
+  - watch
 - apiGroups:
   - scheduling.x-k8s.io
   resources:
   - podgroups
   verbs:
-    - "*"
+  - create
+  - delete
+  - get
+  - list
+  - update
+  - watch
 - apiGroups:
   - scheduling.k8s.io
   resources:
