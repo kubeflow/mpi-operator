@@ -28,8 +28,9 @@ import (
 
 func TestValidateMPIJob(t *testing.T) {
 	cases := map[string]struct {
-		job      kubeflow.MPIJob
-		wantErrs field.ErrorList
+		job            kubeflow.MPIJob
+		gangScheduling bool
+		wantErrs       field.ErrorList
 	}{
 		"valid (intel)": {
 			job: kubeflow.MPIJob{
@@ -403,10 +404,203 @@ func TestValidateMPIJob(t *testing.T) {
 				Field: "metadata.name",
 			}},
 		},
+		"waitForWorkersReady with gang scheduling and default minAvailable": {
+			gangScheduling: true,
+			job: kubeflow.MPIJob{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "foo",
+				},
+				Spec: kubeflow.MPIJobSpec{
+					SlotsPerWorker: ptr.To[int32](2),
+					RunPolicy: kubeflow.RunPolicy{
+						CleanPodPolicy: ptr.To(kubeflow.CleanPodPolicyRunning),
+					},
+					SSHAuthMountPath:       "/home/mpiuser/.ssh",
+					MPIImplementation:      kubeflow.MPIImplementationOpenMPI,
+					LauncherCreationPolicy: kubeflow.LauncherCreationPolicyWaitForWorkersReady,
+					MPIReplicaSpecs: map[kubeflow.MPIReplicaType]*kubeflow.ReplicaSpec{
+						kubeflow.MPIReplicaTypeLauncher: {
+							Replicas:      ptr.To[int32](1),
+							RestartPolicy: kubeflow.RestartPolicyNever,
+							Template: corev1.PodTemplateSpec{
+								Spec: corev1.PodSpec{
+									Containers: []corev1.Container{{}},
+								},
+							},
+						},
+						kubeflow.MPIReplicaTypeWorker: {
+							Replicas:      ptr.To[int32](3),
+							RestartPolicy: kubeflow.RestartPolicyNever,
+							Template: corev1.PodTemplateSpec{
+								Spec: corev1.PodSpec{
+									Containers: []corev1.Container{{}},
+								},
+							},
+						},
+					},
+				},
+			},
+			wantErrs: field.ErrorList{
+				{
+					Type:  field.ErrorTypeInvalid,
+					Field: "spec.launcherCreationPolicy",
+				},
+			},
+		},
+		"waitForWorkersReady with gang scheduling and minAvailable counting the launcher": {
+			gangScheduling: true,
+			job: kubeflow.MPIJob{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "foo",
+				},
+				Spec: kubeflow.MPIJobSpec{
+					SlotsPerWorker: ptr.To[int32](2),
+					RunPolicy: kubeflow.RunPolicy{
+						CleanPodPolicy: ptr.To(kubeflow.CleanPodPolicyRunning),
+						SchedulingPolicy: &kubeflow.SchedulingPolicy{
+							MinAvailable: ptr.To[int32](4),
+						},
+					},
+					SSHAuthMountPath:       "/home/mpiuser/.ssh",
+					MPIImplementation:      kubeflow.MPIImplementationOpenMPI,
+					LauncherCreationPolicy: kubeflow.LauncherCreationPolicyWaitForWorkersReady,
+					MPIReplicaSpecs: map[kubeflow.MPIReplicaType]*kubeflow.ReplicaSpec{
+						kubeflow.MPIReplicaTypeLauncher: {
+							Replicas:      ptr.To[int32](1),
+							RestartPolicy: kubeflow.RestartPolicyNever,
+							Template: corev1.PodTemplateSpec{
+								Spec: corev1.PodSpec{
+									Containers: []corev1.Container{{}},
+								},
+							},
+						},
+						kubeflow.MPIReplicaTypeWorker: {
+							Replicas:      ptr.To[int32](3),
+							RestartPolicy: kubeflow.RestartPolicyNever,
+							Template: corev1.PodTemplateSpec{
+								Spec: corev1.PodSpec{
+									Containers: []corev1.Container{{}},
+								},
+							},
+						},
+					},
+				},
+			},
+			wantErrs: field.ErrorList{
+				{
+					Type:  field.ErrorTypeInvalid,
+					Field: "spec.launcherCreationPolicy",
+				},
+			},
+		},
+		"waitForWorkersReady with gang scheduling and minAvailable equal to workers": {
+			gangScheduling: true,
+			job: kubeflow.MPIJob{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "foo",
+				},
+				Spec: kubeflow.MPIJobSpec{
+					SlotsPerWorker: ptr.To[int32](2),
+					RunPolicy: kubeflow.RunPolicy{
+						CleanPodPolicy: ptr.To(kubeflow.CleanPodPolicyRunning),
+						SchedulingPolicy: &kubeflow.SchedulingPolicy{
+							MinAvailable: ptr.To[int32](3),
+						},
+					},
+					SSHAuthMountPath:       "/home/mpiuser/.ssh",
+					MPIImplementation:      kubeflow.MPIImplementationOpenMPI,
+					LauncherCreationPolicy: kubeflow.LauncherCreationPolicyWaitForWorkersReady,
+					MPIReplicaSpecs: map[kubeflow.MPIReplicaType]*kubeflow.ReplicaSpec{
+						kubeflow.MPIReplicaTypeLauncher: {
+							Replicas:      ptr.To[int32](1),
+							RestartPolicy: kubeflow.RestartPolicyNever,
+							Template: corev1.PodTemplateSpec{
+								Spec: corev1.PodSpec{
+									Containers: []corev1.Container{{}},
+								},
+							},
+						},
+						kubeflow.MPIReplicaTypeWorker: {
+							Replicas:      ptr.To[int32](3),
+							RestartPolicy: kubeflow.RestartPolicyNever,
+							Template: corev1.PodTemplateSpec{
+								Spec: corev1.PodSpec{
+									Containers: []corev1.Container{{}},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		"waitForWorkersReady without gang scheduling": {
+			job: kubeflow.MPIJob{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "foo",
+				},
+				Spec: kubeflow.MPIJobSpec{
+					SlotsPerWorker: ptr.To[int32](2),
+					RunPolicy: kubeflow.RunPolicy{
+						CleanPodPolicy: ptr.To(kubeflow.CleanPodPolicyRunning),
+					},
+					SSHAuthMountPath:       "/home/mpiuser/.ssh",
+					MPIImplementation:      kubeflow.MPIImplementationOpenMPI,
+					LauncherCreationPolicy: kubeflow.LauncherCreationPolicyWaitForWorkersReady,
+					MPIReplicaSpecs: map[kubeflow.MPIReplicaType]*kubeflow.ReplicaSpec{
+						kubeflow.MPIReplicaTypeLauncher: {
+							Replicas:      ptr.To[int32](1),
+							RestartPolicy: kubeflow.RestartPolicyNever,
+							Template: corev1.PodTemplateSpec{
+								Spec: corev1.PodSpec{
+									Containers: []corev1.Container{{}},
+								},
+							},
+						},
+						kubeflow.MPIReplicaTypeWorker: {
+							Replicas:      ptr.To[int32](3),
+							RestartPolicy: kubeflow.RestartPolicyNever,
+							Template: corev1.PodTemplateSpec{
+								Spec: corev1.PodSpec{
+									Containers: []corev1.Container{{}},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		"waitForWorkersReady with gang scheduling and no workers": {
+			gangScheduling: true,
+			job: kubeflow.MPIJob{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "foo",
+				},
+				Spec: kubeflow.MPIJobSpec{
+					SlotsPerWorker: ptr.To[int32](2),
+					RunPolicy: kubeflow.RunPolicy{
+						CleanPodPolicy: ptr.To(kubeflow.CleanPodPolicyRunning),
+					},
+					SSHAuthMountPath:       "/home/mpiuser/.ssh",
+					MPIImplementation:      kubeflow.MPIImplementationOpenMPI,
+					LauncherCreationPolicy: kubeflow.LauncherCreationPolicyWaitForWorkersReady,
+					MPIReplicaSpecs: map[kubeflow.MPIReplicaType]*kubeflow.ReplicaSpec{
+						kubeflow.MPIReplicaTypeLauncher: {
+							Replicas:      ptr.To[int32](1),
+							RestartPolicy: kubeflow.RestartPolicyNever,
+							Template: corev1.PodTemplateSpec{
+								Spec: corev1.PodSpec{
+									Containers: []corev1.Container{{}},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := ValidateMPIJob(&tc.job)
+			got := ValidateMPIJob(&tc.job, tc.gangScheduling)
 			if diff := cmp.Diff(tc.wantErrs, got, cmpopts.IgnoreFields(field.Error{}, "Detail", "BadValue")); diff != "" {
 				t.Errorf("Unexpected errors (-want,+got):\n%s", diff)
 			}
