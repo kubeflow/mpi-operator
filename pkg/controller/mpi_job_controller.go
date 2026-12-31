@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
 	"reflect"
 	"sort"
 	"strconv"
@@ -79,6 +80,7 @@ const (
 	sshAuthSecretSuffix     = "-ssh"
 	sshAuthVolume           = "ssh-auth"
 	rootSSHPath             = "/root/.ssh"
+	sshAuthSubPath          = ".ssh"
 	launcher                = "launcher"
 	worker                  = "worker"
 	launcherSuffix          = "-launcher"
@@ -142,15 +144,15 @@ var (
 	sshVolumeItems = []corev1.KeyToPath{
 		{
 			Key:  corev1.SSHAuthPrivateKey,
-			Path: sshPrivateKeyFile,
+			Path: sshAuthSubPath + "/" + sshPrivateKeyFile,
 		},
 		{
 			Key:  sshPublicKey,
-			Path: sshPublicKeyFile,
+			Path: sshAuthSubPath + "/" + sshPublicKeyFile,
 		},
 		{
 			Key:  sshPublicKey,
-			Path: sshAuthorizedKeysFile,
+			Path: sshAuthSubPath + "/" + sshAuthorizedKeysFile,
 		},
 	}
 	configVolumeItems = []corev1.KeyToPath{
@@ -1796,7 +1798,7 @@ func workerReplicas(job *kubeflow.MPIJob) int32 {
 
 func (c *MPIJobController) setupSSHOnPod(podSpec *corev1.PodSpec, job *kubeflow.MPIJob) {
 	var mode *int32
-	if job.Spec.SSHAuthMountPath == rootSSHPath {
+	if path.Clean(job.Spec.SSHAuthMountPath) == rootSSHPath {
 		mode = ptr.To[int32](0600)
 	}
 	mainContainer := &podSpec.Containers[0]
@@ -1816,6 +1818,9 @@ func (c *MPIJobController) setupSSHOnPod(podSpec *corev1.PodSpec, job *kubeflow.
 		corev1.VolumeMount{
 			Name:      sshAuthVolume,
 			MountPath: job.Spec.SSHAuthMountPath,
+			// The root of a secret volume is world-writable, which sshd rejects
+			// when StrictModes is enabled. Mount a directory inside it instead.
+			SubPath: sshAuthSubPath,
 		})
 }
 
