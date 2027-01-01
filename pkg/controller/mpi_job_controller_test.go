@@ -1642,7 +1642,7 @@ func TestNewLauncherAndWorker(t *testing.T) {
 										corev1.EnvVar{Name: openMPISlotsEnv, Value: "1"},
 										nvidiaDisableEnvVars),
 									VolumeMounts: []corev1.VolumeMount{
-										{Name: "ssh-auth", MountPath: "/root/.ssh"},
+										{Name: "ssh-auth", MountPath: "/root/.ssh", SubPath: ".ssh"},
 										{Name: "mpi-job-config", MountPath: "/etc/mpi"},
 									},
 								},
@@ -1696,7 +1696,7 @@ func TestNewLauncherAndWorker(t *testing.T) {
 						{
 							Command: []string{"/usr/sbin/sshd", "-De"},
 							VolumeMounts: []corev1.VolumeMount{
-								{Name: "ssh-auth", MountPath: "/root/.ssh"},
+								{Name: "ssh-auth", MountPath: "/root/.ssh", SubPath: ".ssh"},
 							},
 							Env: workerEnvVars,
 						},
@@ -1773,7 +1773,7 @@ func TestNewLauncherAndWorker(t *testing.T) {
 										corev1.EnvVar{Name: openMPISlotsEnv, Value: "1"},
 									),
 									VolumeMounts: []corev1.VolumeMount{
-										{Name: "ssh-auth", MountPath: "/root/.ssh"},
+										{Name: "ssh-auth", MountPath: "/root/.ssh", SubPath: ".ssh"},
 										{Name: "mpi-job-config", MountPath: "/etc/mpi"},
 									},
 								},
@@ -1827,7 +1827,7 @@ func TestNewLauncherAndWorker(t *testing.T) {
 						{
 							Command: []string{"/usr/sbin/sshd", "-De"},
 							VolumeMounts: []corev1.VolumeMount{
-								{Name: "ssh-auth", MountPath: "/root/.ssh"},
+								{Name: "ssh-auth", MountPath: "/root/.ssh", SubPath: ".ssh"},
 							},
 							Env: workerEnvVars,
 						},
@@ -1951,7 +1951,7 @@ func TestNewLauncherAndWorker(t *testing.T) {
 										nvidiaDisableEnvVars),
 									VolumeMounts: []corev1.VolumeMount{
 										{Name: "fool-vol", MountPath: "/mnt/foo"},
-										{Name: "ssh-auth", MountPath: "/home/mpiuser/.ssh"},
+										{Name: "ssh-auth", MountPath: "/home/mpiuser/.ssh", SubPath: ".ssh"},
 										{Name: "mpi-job-config", MountPath: "/etc/mpi"},
 									},
 								},
@@ -2008,7 +2008,7 @@ func TestNewLauncherAndWorker(t *testing.T) {
 						{
 							Command: []string{"/entrypoint.sh"},
 							VolumeMounts: []corev1.VolumeMount{
-								{Name: "ssh-auth", MountPath: "/home/mpiuser/.ssh"},
+								{Name: "ssh-auth", MountPath: "/home/mpiuser/.ssh", SubPath: ".ssh"},
 							},
 							Env: joinEnvVars(corev1.EnvVar{Name: "FOO", Value: "bar"}, workerEnvVars),
 						},
@@ -2084,7 +2084,7 @@ func TestNewLauncherAndWorker(t *testing.T) {
 										corev1.EnvVar{Name: intelMPISlotsEnv, Value: "1"},
 										nvidiaDisableEnvVars),
 									VolumeMounts: []corev1.VolumeMount{
-										{Name: "ssh-auth", MountPath: "/root/.ssh"},
+										{Name: "ssh-auth", MountPath: "/root/.ssh", SubPath: ".ssh"},
 										{Name: "mpi-job-config", MountPath: "/etc/mpi"},
 									},
 								},
@@ -2138,7 +2138,7 @@ func TestNewLauncherAndWorker(t *testing.T) {
 						{
 							Command: []string{"/usr/sbin/sshd", "-De"},
 							VolumeMounts: []corev1.VolumeMount{
-								{Name: "ssh-auth", MountPath: "/root/.ssh"},
+								{Name: "ssh-auth", MountPath: "/root/.ssh", SubPath: ".ssh"},
 							},
 							Env: workerEnvVars,
 						},
@@ -2734,5 +2734,59 @@ func (f *fixture) newFakeMPIJobController() *MPIJobController {
 	return &MPIJobController{
 		recorder:  &record.FakeRecorder{},
 		podLister: k8sI.Core().V1().Pods().Lister(),
+	}
+}
+
+func TestSetupSSHOnPod(t *testing.T) {
+	cases := map[string]struct {
+		mountPath string
+		wantMode  *int32
+	}{
+		"root user": {
+			mountPath: "/root/.ssh",
+			wantMode:  ptr.To[int32](0600),
+		},
+		"root user with trailing slash": {
+			mountPath: "/root/.ssh/",
+			wantMode:  ptr.To[int32](0600),
+		},
+		"non-root user": {
+			mountPath: "/home/mpiuser/.ssh",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			job := &kubeflow.MPIJob{
+				ObjectMeta: metav1.ObjectMeta{Name: "foo"},
+				Spec:       kubeflow.MPIJobSpec{SSHAuthMountPath: tc.mountPath},
+			}
+			got := corev1.PodSpec{Containers: []corev1.Container{{}}}
+			(&MPIJobController{}).setupSSHOnPod(&got, job)
+
+			want := corev1.PodSpec{
+				Containers: []corev1.Container{{
+					VolumeMounts: []corev1.VolumeMount{
+						{Name: "ssh-auth", MountPath: tc.mountPath, SubPath: ".ssh"},
+					},
+				}},
+				Volumes: []corev1.Volume{{
+					Name: "ssh-auth",
+					VolumeSource: corev1.VolumeSource{
+						Secret: &corev1.SecretVolumeSource{
+							DefaultMode: tc.wantMode,
+							SecretName:  "foo-ssh",
+							Items: []corev1.KeyToPath{
+								{Key: "ssh-privatekey", Path: ".ssh/id_rsa"},
+								{Key: "ssh-publickey", Path: ".ssh/id_rsa.pub"},
+								{Key: "ssh-publickey", Path: ".ssh/authorized_keys"},
+							},
+						},
+					},
+				}},
+			}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("Unexpected pod spec (-want,+got):\n%s", diff)
+			}
+		})
 	}
 }
